@@ -386,6 +386,55 @@ Geçit hesabı eklemeden ve yeni kimlik bilgilerini kaydetmeden önce bankaya so
 
 Hareketler bankadan değil geçidin sakladığı kayıttan okunur; veri en çok bir saat geridedir. `bankAccount->syncedAt` son okumayı, `lastError` son okumanın neden başarısız olduğunu verir. Hesap eklenince son 7 günün hareketleri çekilir. Gün aralığı çalışma alanının saat dilimindedir, bankanın tarihine (`booked_at`) göre süzülür ve iki uç dahil en çok 7 gündür. Birden çok hesap verilirse hareketler bankanın tarihine göre iç içe, eskiden yeniye sıralanır. Banka hareketleri için webhook yoktur.
 
+## İş ortakları
+
+İş ortağıysanız ödemehub'ı kendi uygulamanızın arkasında kullanır, müşterileriniz için çalışma alanlarını API'den açarsınız. İki anahtar vardır: **iş ortağı anahtarı** (panelde Ayarlar → İş Ortaklığı) yalnızca çalışma alanı açar, listeler, modüllerini değiştirir ve siler; çalışma alanının içindeki her iş o çalışma alanının **kendi anahtarıyla**, sıradan `Client` üzerinden yapılır. İmza ve hatalar ikisinde de aynıdır; iş ortağı yanıtları iş ortağının gizli anahtarıyla imzalanır.
+
+```php
+use Gurmehub\Odemehub\{PartnerClient, PartnerOptions};
+use Gurmehub\Odemehub\Enum\WebhookEvent;
+use Gurmehub\Odemehub\Request\{CreateLogo, CreatePaymentProvider, CreateTeam, CreateWebhookEndpoint, DeleteTeam, RetrieveTeams, UpdateCheckoutDesign, UpdateTeamModules};
+
+$partner = new PartnerClient(new PartnerOptions(
+    baseUrl: 'https://sandbox.odemehub.com',
+    apiKey: getenv('ODEMEHUB_PARTNER_API_KEY'),
+    apiSecret: getenv('ODEMEHUB_PARTNER_API_SECRET'),
+));
+
+$team = $partner->createTeam(new CreateTeam(
+    name: 'Müşterim A.Ş.',                  // hepsi isteğe bağlı
+    timezone: 'Europe/Istanbul',
+    modules: ['orders', 'bank_transactions'],
+))->team;
+$team->slug;                                // Çalışma Alanı Kimliği; apiKey, apiSecret, gatewayUrl, isTest, modules ile saklayın
+
+$client = $partner->teamClient($team);      // çalışma alanının kendi anahtarıyla Client
+
+$client->createPaymentProvider(new CreatePaymentProvider(
+    provider: 'iyzico',                     // retrieveProviders(): türler ve istedikleri ayarlar (fields)
+    name: 'iyzico',
+    settings: ['test_api_key' => '…', 'test_api_secret' => '…'],   // sandbox çalışma alanı test'tir: test_ önekli ayarlar zorunlu
+));
+$client->createWebhookEndpoint(new CreateWebhookEndpoint(
+    url: 'https://ornek.com/odemehub/webhook',
+    events: [WebhookEvent::OrderPaid, 'transaction.successful'],
+));
+$logo = $client->createLogo(CreateLogo::fromBytes(file_get_contents('logo.png')));
+$client->updateCheckoutDesign(new UpdateCheckoutDesign(logo: $logo->url, accentColor: '#0f766e'));
+
+$partner->retrieveTeams(new RetrieveTeams(page: 1));                                // ya da slugs: [...]; pagination döner
+$partner->updateTeamModules(new UpdateTeamModules($team->slug, ['orders']));       // gönderilenler açık kalır; [] hepsini kapatır
+$partner->deleteTeam(new DeleteTeam($team->slug));                                  // çalışma alanı ve içindeki her şey silinir
+```
+
+Modüller: `api`, `orders`, `subscription`, `payment_links`, `saved_cards`, `bank_transactions`. Yanıtta `custom_domain` ve `shopify_pos` da görünebilir; onları yalnızca ödemehub açar, istekte gönderilirse 422 döner. Sandbox'ta bütün modüller açıktır: `createTeam` modülleri yok sayar, `updateTeamModules` 403 döner. Başka bir iş ortağının ya da var olmayan bir çalışma alanının slug'ı 404 döner. İş ortağı uçlarında sınır iş ortağı başına dakikada 60 istektir.
+
+Çalışma alanı istemcisindeki şu uçlar **yalnızca iş ortağının açtığı çalışma alanlarına** açıktır; başka bir çalışma alanında `ForbiddenException` (403) döner:
+
+- Ödeme hesapları: `retrieveProviders()`, `createPaymentProvider()`, `retrievePaymentProviders()`, `updatePaymentProvider()` (`isDefault: true` hesabı varsayılan yapar), `deletePaymentProvider()`. Ayarlar hiçbir yanıtta dönmez; sağlayıcıya bağlantı denenmez. Her ayar iki kez sorulur: canlı için anahtarın kendisi, test için `test_` önekli hali.
+- Webhook adresleri: `createWebhookEndpoint()`, `retrieveWebhookEndpoints()`, `updateWebhookEndpoint()`, `deleteWebhookEndpoint()`. Olaylar `Enum\WebhookEvent` ya da metin olarak verilir; yanıtta metindir.
+- Çalışma alanı ve ödeme sayfası: `updateTeam()` (ad, saat dilimi), `retrieveCheckoutDesign()`, `updateCheckoutDesign()` (yalnızca verilen alanlar yazılır; `clear: ['logo', 'terms_url']` bunları boşaltır), `createLogo()` (JPG, PNG ya da WEBP, en çok 2 MB ve 3000×3000 piksel; dönen `url` tasarımda `logo` olarak verilir).
+
 ## Sorgulama
 
 Her kaynak tek bir `retrieve-*` ucuyla sorulur ve yanıt her zaman bir listedir (eskiden yeniye); eşleşen yoksa boş liste döner. Kayıt üç yoldan biriyle adlandırılır: token'ı, sizdeki referansı ya da açıldığı günler. Gün aralığı en çok 7 gündür ve çalışma alanının saat dilimindedir; hiçbiri verilmezse son 7 gün.
@@ -492,8 +541,8 @@ Hepsi `Gurmehub\Odemehub\Exception\OdemehubException` türündendir.
 | İstisna | Durum | Anlamı |
 | --- | --- | --- |
 | `AuthenticationException` | 401 | API anahtarı yanlış, imza tutmuyor ya da zaman damgası aralık dışında |
-| `ForbiddenException` | 403 | Çalışma alanı işlem yapamıyor (ödenmemiş bakiye) ya da ucun modülü kapalı; açtırmak için bizimle iletişime geçin |
-| `NotFoundException` | 404 | Token'la adlandırılan güncelleme, silme, iade ya da iptal çağrısında (`update-*`, `delete-saved-card`, `delete-bank-account`, `refund-payment`, `cancel-payment`) kayıt yok. Sorgular (token'la, referansla ya da tarihle) bulunamayan kaydı 404 değil boş liste olarak döner |
+| `ForbiddenException` | 403 | Çalışma alanı işlem yapamıyor (ödenmemiş bakiye), ucun modülü kapalı ya da uç yalnızca iş ortağı çalışma alanlarına açık; açtırmak için bizimle iletişime geçin |
+| `NotFoundException` | 404 | Token'la (ya da iş ortağı uçlarında slug'la) adlandırılan güncelleme, silme, iade ya da iptal çağrısında (`update-*`, `delete-*`, `refund-payment`, `cancel-payment`) kayıt yok. Sorgular (token'la, referansla ya da tarihle) bulunamayan kaydı 404 değil boş liste olarak döner |
 | `ValidationException` | 422 | Alan hataları; `$e->errors` noktalı alan adıyla (`transaction.amount`, `order.items.0.name`) |
 | `RateLimitException` | 429 | İstek sınırı; `$e->retryAfter` saniye |
 | `SignatureException` | — | Yanıtın ya da webhook'un imzası doğrulanamadı; içeriğe güvenmeyin |
@@ -526,6 +575,15 @@ Sınırlar çalışma alanı başına ve dakikalıktır:
 Aşıldığında 429 ve `RateLimitException` döner; `retryAfter` kadar bekleyip aynı isteği yeniden gönderin.
 
 ## Değişiklikler
+
+### 1.0.8
+
+Eklenenler:
+
+- **İş ortağı istemcisi:** `PartnerClient` (`PartnerOptions`: `baseUrl`, `apiKey`, `apiSecret`; `team` yok) iş ortağının anahtarıyla `/api/partner/` uçlarını çağırır: `createTeam()` (`create-team`), `retrieveTeams()` (`retrieve-teams`, sayfalı), `updateTeamModules()` (`update-team-modules/{slug}`) ve `deleteTeam()` (`delete-team/{slug}`). Yanıtlar `PartnerTeamDetails`, `PartnerTeamList` (`Pagination`) ve `DeletedTeam`; çalışma alanı `PartnerTeam` (`slug`, `name`, `timezone`, `isTest`, `modules`, `gatewayUrl`, `apiKey`, `apiSecret`, `createdAt`). `teamClient($team)` o çalışma alanının `Client`'ını kurar.
+- **Yalnızca iş ortağı çalışma alanlarına açık uçlar** (`Client` üzerinde; başka çalışma alanında 403): `retrieveProviders()`, `createPaymentProvider()`, `retrievePaymentProviders()`, `updatePaymentProvider()`, `deletePaymentProvider()`, `createWebhookEndpoint()`, `retrieveWebhookEndpoints()`, `updateWebhookEndpoint()`, `deleteWebhookEndpoint()`, `updateTeam()`, `retrieveCheckoutDesign()`, `updateCheckoutDesign()` ve `createLogo()`. Yanıtlar `ProviderList` (`Provider`, `ProviderField`), `PaymentProviderDetails`, `PaymentProviderList` (`PaymentProvider`), `DeletedPaymentProvider`, `WebhookEndpointDetails`, `WebhookEndpointList` (`WebhookEndpoint`), `DeletedWebhookEndpoint`, `TeamDetails` (`Team`), `CheckoutDesignDetails` (`CheckoutDesign`) ve `LogoDetails`.
+
+Kırıcı değişiklik yok.
 
 ### 1.0.7
 
