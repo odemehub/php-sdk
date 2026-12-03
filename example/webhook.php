@@ -8,6 +8,7 @@ use Gurmehub\Odemehub\Exception\SignatureException;
 use Gurmehub\Odemehub\Request\RetrieveLinkPayments;
 use Gurmehub\Odemehub\Request\RetrieveOrders;
 use Gurmehub\Odemehub\Request\RetrievePayments;
+use Gurmehub\Odemehub\Request\RetrievePOSSales;
 use Gurmehub\Odemehub\Request\RetrieveSubscriptions;
 
 /*
@@ -57,6 +58,11 @@ $line = match (true) {
         $transaction = client()->retrievePayments(RetrievePayments::byToken($webhook->transactionToken))->payments[0];
 
         return 'ödeme '.$transaction->reference.' -> '.($transaction->status->value ?? '-').' / '.($transaction->paymentStatus->value ?? '-');
+    })(),
+    $webhook->posSaleToken !== null => (function () use ($webhook): string {
+        $posSale = client()->retrievePOSSales(RetrievePOSSales::byToken($webhook->posSaleToken))->posSales[0];
+
+        return 'POS satışı '.($posSale->reference ?? $posSale->shopifyOrder->name ?? '-').' -> '.($posSale->status->value ?? '-');
     })(),
     default => 'bilinmeyen olay',
 };

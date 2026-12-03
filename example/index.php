@@ -46,4 +46,8 @@ echo '<h2>Banka hareketleri</h2><div class="actions">';
 echo '<a class="button" href="banks.php">Hesaplar ve hareketler</a>';
 echo '</div>';
 
+echo '<h2>Fiziksel POS</h2><div class="actions">';
+echo '<a class="button" href="pos.php">POS satışları</a>';
+echo '</div>';
+
 pageEnd();

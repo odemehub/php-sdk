@@ -276,6 +276,39 @@ final class Client
     }
 
     /**
+     * Send a sale to one of the team's POS devices, the default one when
+     * none is named. The answer comes at once, the sale usually still
+     * `pending`: the device takes the card after it, and `retrievePOSSales`
+     * or a `pos_sale.*` webhook says what became of it. A reference is rung
+     * up once; send the same one again after a timeout, never a new one.
+     */
+    public function createPOSSale(Request\CreatePOSSale $posSale): Response\POSSaleDetails
+    {
+        return Response\POSSaleDetails::fromArray($this->send($posSale));
+    }
+
+    /**
+     * POS sales as they stand — by token, by the merchant's own reference,
+     * or the ones made between two days — a page at a time, oldest first,
+     * the Shopify POS sales on the team's devices among them.
+     */
+    public function retrievePOSSales(Request\RetrievePOSSales $posSales): Response\POSSaleList
+    {
+        return Response\POSSaleList::fromArray($this->send($posSales));
+    }
+
+    /**
+     * Give up on a sale sent through the gateway that failed. A split sale
+     * gives its cards back one call at a time: call again while the sale
+     * that comes back is still `failed`, until it is `cancelled`. A step
+     * the device refuses changes nothing, and the result says why.
+     */
+    public function cancelPOSSale(Request\CancelPOSSale $posSale): Response\POSSaleDetails
+    {
+        return Response\POSSaleDetails::fromArray($this->send($posSale));
+    }
+
+    /**
      * The payment providers an account may be added for, each with the
      * settings it asks for. Open only to a team a partner opened.
      */

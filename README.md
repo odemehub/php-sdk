@@ -1,6 +1,6 @@
 # ödemehub PHP SDK
 
-ödemehub ödeme geçidini kendi uygulamanızdan kullanmak için PHP istemcisi. Kart çekmek, 3D ödeme başlatmak, sipariş, abonelik ve ödeme linki açmak, kart saklamak, iade ve iptal yapmak, taksit sormak, banka hesaplarının hareketlerini okumak: hepsi burada.
+ödemehub ödeme geçidini kendi uygulamanızdan kullanmak için PHP istemcisi. Kart çekmek, 3D ödeme başlatmak, sipariş, abonelik ve ödeme linki açmak, kart saklamak, iade ve iptal yapmak, taksit sormak, banka hesaplarının hareketlerini okumak, fiziksel POS cihazına satış göndermek: hepsi burada.
 
 İstemci her isteği gizli anahtarınızla imzalar, gelen her yanıtın imzasını doğrular. Siz imza, başlık ya da JSON ayrıntılarıyla uğraşmazsınız. Her uç nokta için bir metot vardır ve adı uç noktanın adıdır: `create-order` için `createOrder()`, `retrieve-saved-cards` için `retrieveSavedCards()`.
 
@@ -34,9 +34,9 @@ $client = new Client(new Options(
 
 Gizli anahtar hiçbir zaman tel üzerinden gitmez; yalnızca imza üretmekte ve doğrulamakta kullanılır. Anahtarları kodun içine yazmayın.
 
-Geçit hiçbir yerde veritabanı numarası kullanmaz: ödeme hesabı, işlem, sipariş, abonelik, link, link ödemesi, kayıtlı kart, banka hesabı ve banka hareketi her zaman UUID token'ıyla anılır.
+Geçit hiçbir yerde veritabanı numarası kullanmaz: ödeme hesabı, işlem, sipariş, abonelik, link, link ödemesi, kayıtlı kart, banka hesabı, banka hareketi, POS satışı ve POS cihazı her zaman UUID token'ıyla anılır.
 
-`reference` sizin etiketinizdir, tekil olması gerekmez. `create-*` çağrıları (`createOrder`, `createSubscription`, `createPaymentLink`) her seferinde yeni bir kayıt ve yeni bir token açar; aynı referansı ikinci kez göndermek eski kaydı değiştirmez, hata da döndürmez. Böylece 3D'de vazgeçen ödeyeni aynı referansla yeniden ödemeye gönderebilirsiniz. Her create yanıtındaki token'ı saklayın: kaydı sonradan bu token'la güncellersiniz ve sorgularsınız. Referansla sorgu (`byReference()`) o referanstaki bütün kayıtları döner.
+`reference` sizin etiketinizdir, tekil olması gerekmez. `create-*` çağrıları (`createOrder`, `createSubscription`, `createPaymentLink`) her seferinde yeni bir kayıt ve yeni bir token açar; aynı referansı ikinci kez göndermek eski kaydı değiştirmez, hata da döndürmez. Böylece 3D'de vazgeçen ödeyeni aynı referansla yeniden ödemeye gönderebilirsiniz. Her create yanıtındaki token'ı saklayın: kaydı sonradan bu token'la güncellersiniz ve sorgularsınız. Referansla sorgu (`byReference()`) o referanstaki bütün kayıtları döner. Tek istisna `createPOSSale`'dir: orada referans tekildir ve hep aynı satışı adlandırır (bkz. [POS satışları](#pos-satışları)).
 
 ## İmza
 
@@ -386,6 +386,65 @@ Geçit hesabı eklemeden ve yeni kimlik bilgilerini kaydetmeden önce bankaya so
 
 Hareketler bankadan değil geçidin sakladığı kayıttan okunur; veri en çok bir saat geridedir. `bankAccount->syncedAt` son okumayı, `lastError` son okumanın neden başarısız olduğunu verir. Hesap eklenince son 7 günün hareketleri çekilir. Gün aralığı çalışma alanının saat dilimindedir, bankanın tarihine (`booked_at`) göre süzülür ve iki uç dahil en çok 7 gündür. Birden çok hesap verilirse hareketler bankanın tarihine göre iç içe, eskiden yeniye sıralanır. Banka hareketleri için webhook yoktur.
 
+## POS satışları
+
+Satışı çalışma alanınızın fiziksel POS cihazına gönderirsiniz; cihaz kartı ya da nakdi alır, mali fişi basar. Uçlar **Fiziksel POS** modülünü ister. Cihazlar yalnızca panelden (**POS Cihazları**) eklenir, API'de cihaz ucu yoktur; `posDeviceToken` verilmezse satış çalışma alanının varsayılan cihazına gider.
+
+```php
+use Gurmehub\Odemehub\Enum\POSPaymentType;
+use Gurmehub\Odemehub\Request\{CancelPOSSale, CreatePOSSale, POSSaleItem, POSSalePayment, RetrievePOSSales};
+
+$sale = $client->createPOSSale(new CreatePOSSale(
+    reference: 'SAT-1001',                  // en çok 64; harf, rakam, . _ -
+    paymentType: POSPaymentType::Card,      // Cash, Card ya da Split
+    items: [
+        new POSSaleItem(name: 'Çay', quantity: 2, unitAmount: '50.00', taxRate: 20, discountAmount: '10.00'),
+    ],                                      // 1–100 kalem; birim fiyat KDV dahil; KDV 0, 1, 10 ya da 20, zorunlu
+    posDeviceToken: null,                   // boş: varsayılan cihaz
+));
+$sale->posSale?->token;                     // saklayın
+$sale->posSale?->status;                    // Enum\POSSaleStatus::Pending: cihaz kartı bundan sonra bekler
+
+// Parçalı ödeme: en çok 1 nakit, 1–5 kart; parçaların toplamı satışın tutarı
+new CreatePOSSale(
+    reference: 'SAT-1002',
+    paymentType: POSPaymentType::Split,
+    items: [new POSSaleItem(name: 'Masa', quantity: 1, unitAmount: '1000.00', taxRate: 20)],
+    payments: [
+        new POSSalePayment(POSPaymentType::Cash, '250.00'),
+        new POSSalePayment(POSPaymentType::Card, '750.00'),
+    ],
+);
+
+$list = $client->retrievePOSSales(RetrievePOSSales::byToken($token));   // byReference(), between(), latest(); sayfalı
+foreach ($list->posSales as $posSale) {
+    $posSale->status;                       // Enum\POSSaleStatus
+    $posSale->amount;                       // kalemlerin toplamı, indirimler düşülmüş
+    $posSale->receiptNo;                    // cihazın bastığı fiş
+    $posSale->errorCode;                    // ERR_NO_PAPER ...; açıklaması errorMessage
+    $posSale->shopifyOrder?->name;          // Shopify POS satışında #1001; reference null
+}
+
+$client->cancelPOSSale(new CancelPOSSale($token));   // cancel-pos-sale/{token}
+```
+
+Tutar gönderilmez; geçit kalemleri toplar (`quantity × unitAmount − discountAmount`). Para birimi yalnızca TRY'dir. Yanıt hemen döner, satış çoğunlukla `pending`'dir; cihaz kartı bir dakikaya kadar bekler. Sonucu `retrievePOSSales()` ya da `pos_sale.*` webhook'u söyler.
+
+Durumlar (`Enum\POSSaleStatus`): `Pending` sırada, `Processing` cihazda, `Printed` fiş basıldı ama Shopify siparişi henüz ödendi işaretlenmedi (yalnızca Shopify POS), `Completed` tamam, `Unprinted` para alındı ama fiş basılmadı (aynı referansı yeniden gönderin, fiş basılır), `Failed` para alınmadı ya da yarıda kaldı (yeniden gönderin ya da iptal edin), `Cancelled` iptal.
+
+**Aynı referans bir kez çekilir.** Zaman aşımında yeni referans değil aynısını gönderin; müşteriden iki kez çekilmez:
+
+- satış sürüyorsa ya da tamamlandıysa aynı satış olduğu gibi döner;
+- cihazda yarıda kaldıysa (kâğıt bitti, parçalı satışın sıradaki kartı, fiş basılmadı) aynı cihazda kaldığı yerden sürer; gövde öncekiyle aynı olmalıdır, değilse 422;
+- iz bırakmadan düştüyse ya da iptal edildiyse aynı kayıtta yeni gövde ve cihazla baştan başlar;
+- cihazda yarım belge bıraktıysa 422 döner; önce `cancelPOSSale()` çağırın.
+
+Çalışma alanında cihaz yoksa, cihaz başka bir satışı bekliyorsa (`pos_sale.pos_device_token`) ya da parçaların toplamı tutmuyorsa da 422 döner.
+
+`cancelPOSSale()` yalnızca API'den gönderilmiş ve `Failed` durumundaki satışı iptal eder; Shopify POS satışı Shopify POS'tan iptal edilir, başka durumda 422 döner. Cihaz adımı reddederse istisna yoktur: `result->successful` false, `result->message` dolu döner ve satış değişmez. Parçalı satış kartlarını her çağrıda birer birer geri verir: dönen satış `Failed` kaldıkça yeniden çağırın, `Cancelled` olunca biter.
+
+`retrievePOSSales()` Shopify POS'tan çekilen satışları da döner; onlarda `reference` null, `shopifyOrder` (`id`, `name`) doludur.
+
 ## İş ortakları
 
 İş ortağıysanız ödemehub'ı kendi uygulamanızın arkasında kullanır, müşterileriniz için çalışma alanlarını API'den açarsınız. İki anahtar vardır: **iş ortağı anahtarı** (panelde Ayarlar → İş Ortaklığı) yalnızca çalışma alanı açar, listeler, modüllerini değiştirir ve siler; çalışma alanının içindeki her iş o çalışma alanının **kendi anahtarıyla**, sıradan `Client` üzerinden yapılır. İmza ve hatalar ikisinde de aynıdır; iş ortağı yanıtları iş ortağının gizli anahtarıyla imzalanır.
@@ -427,7 +486,7 @@ $partner->updateTeamModules(new UpdateTeamModules($team->slug, ['orders']));    
 $partner->deleteTeam(new DeleteTeam($team->slug));                                  // çalışma alanı ve içindeki her şey silinir
 ```
 
-Modüller: `api`, `orders`, `subscription`, `payment_links`, `saved_cards`, `bank_transactions`. Yanıtta `custom_domain` ve `shopify_pos` da görünebilir; onları yalnızca ödemehub açar, istekte gönderilirse 422 döner. Sandbox'ta bütün modüller açıktır: `createTeam` modülleri yok sayar, `updateTeamModules` 403 döner. Başka bir iş ortağının ya da var olmayan bir çalışma alanının slug'ı 404 döner. İş ortağı uçlarında sınır iş ortağı başına dakikada 60 istektir.
+Modüller: `api`, `orders`, `subscription`, `payment_links`, `saved_cards`, `bank_transactions`, `pos`. Yanıtta `custom_domain` ve `shopify_pos` da görünebilir; onları yalnızca ödemehub açar, istekte gönderilirse 422 döner. Sandbox'ta bütün modüller açıktır: `createTeam` modülleri yok sayar, `updateTeamModules` 403 döner. Başka bir iş ortağının ya da var olmayan bir çalışma alanının slug'ı 404 döner. İş ortağı uçlarında sınır iş ortağı başına dakikada 60 istektir.
 
 Çalışma alanı istemcisindeki şu uçlar **yalnızca iş ortağının açtığı çalışma alanlarına** açıktır; başka bir çalışma alanında `ForbiddenException` (403) döner:
 
@@ -455,7 +514,7 @@ foreach ($list->payments as $transaction) {
 $client->retrievePayments(RetrievePayments::latest());   // son 7 gün
 ```
 
-Aynısı `retrieveOrders` (`RetrieveOrders`), `retrieveSubscriptions` (`RetrieveSubscriptions`), `retrievePaymentLinks` (`RetrievePaymentLinks`), `retrieveLinkPayments` (`RetrieveLinkPayments`; referans link ödemesinin `LINKPAY{n}` numarasıdır) ve `retrieveSavedCards` (`RetrieveSavedCards`; referans müşterinin referansıdır) için de geçerlidir. Referans tekil olmadığından `byReference()` o referanstaki bütün kayıtları döner.
+Aynısı `retrieveOrders` (`RetrieveOrders`), `retrieveSubscriptions` (`RetrieveSubscriptions`), `retrievePaymentLinks` (`RetrievePaymentLinks`), `retrieveLinkPayments` (`RetrieveLinkPayments`; referans link ödemesinin `LINKPAY{n}` numarasıdır) ve `retrieveSavedCards` (`RetrieveSavedCards`; referans müşterinin referansıdır) ve `retrievePOSSales` (`RetrievePOSSales`) için de geçerlidir. Referans tekil olmadığından `byReference()` o referanstaki bütün kayıtları döner.
 
 **Sayfalama.** Bütün sorgu yanıtları sayfalıdır ve her zaman `pagination` (`page`, `perPage`, `total`, `lastPage`, `hasMorePages()`) taşır. Her sorgu isteği `page` ve `perPage` (en çok 250) alır; fabrika metotlarıyla kurulan isteğe `withPage()` eklenir. `page` verilip `perPage` verilmezse sayfa 50 kayıttır; ikisi de verilmezse ilk sayfa 250 kayıtla döner. Yoğun bir çalışma alanında 7 günde binlerce kayıt olabilir; `pagination->total` 250'yi aşıyorsa sayfa sayfa dolaşın. Sıralama değişmez.
 
@@ -475,7 +534,7 @@ Banka hesapları ve hareketleri bu kalıbın dışındadır: `retrieveBankAccoun
 
 ## Webhook
 
-Sipariş ödendiğinde, link ödemesi alındığında, abonelik durum değiştirdiğinde, API ödemesi bittiğinde ve bir ödeme iade ya da iptal edildiğinde geçit imzalı JSON POST eder. Adresler kodda verilmez; panelde **Ödeme Ayarları → Webhook** sayfasında tanımlanır. Bir adres birden çok olayı dinleyebilir; **Tüm olaylar** seçilirse her olay o adrese gelir. Aynı olay birden çok adreste seçilirse bildirim her adrese ayrı gider.
+Sipariş ödendiğinde, link ödemesi alındığında, abonelik durum değiştirdiğinde, API ödemesi bittiğinde, bir ödeme iade ya da iptal edildiğinde ve POS satışı tamamlandığında, başarısız olduğunda ya da iptal edildiğinde geçit imzalı JSON POST eder. Adresler kodda verilmez; panelde **Ödeme Ayarları → Webhook** sayfasında tanımlanır. Bir adres birden çok olayı dinleyebilir; **Tüm olaylar** seçilirse her olay o adrese gelir. Aynı olay birden çok adreste seçilirse bildirim her adrese ayrı gider.
 
 Olaylar (`Enum\WebhookEvent`):
 
@@ -485,14 +544,17 @@ Olaylar (`Enum\WebhookEvent`):
 | Ödeme linki | `payment_link.paid`, `payment_link.payment_refunded`, `payment_link.payment_cancelled` |
 | Abonelik | `subscription.active`, `subscription.past_due`, `subscription.cancelled`, `subscription.ended`, `subscription.completed`, `subscription.payment_refunded`, `subscription.payment_cancelled` |
 | API ödemesi | `transaction.successful`, `transaction.failed`, `transaction.expired`, `transaction.payment_refunded`, `transaction.payment_cancelled` |
+| POS satışı | `pos_sale.completed`, `pos_sale.failed`, `pos_sale.cancelled` |
 
 Sipariş, link ya da abonelikte alınan ödeme için `transaction.*` gelmez; o kaynağın kendi olayı gelir.
+
+`pos_sale.*` olayları API'den gönderilen ve Shopify POS'tan çekilen satışlar için gelir ve **Fiziksel POS** modülünü ister. Gövde yalnızca `pos_sale.token` taşır, `transaction` yoktur. Yeniden gönderilip yine başarısız olan satış için `pos_sale.failed` yeniden gelir; `pending`, `processing`, `printed` ve `unprinted` için bildirim gelmez.
 
 **Webhook nihai sonuç değildir.** Gövde yalnızca kaynağın token'ını (para hareketi varsa yanında ödemenin token'ını; `payment_link.*` olaylarında ayrıca link ödemesinin token'ını) taşır; `discount` gibi ayrıntılar gövdede yoktur. Kararı, token ile geçide sorduğunuz yanıta göre verin ve yanıtı kendi kaydınızla (referans, tutar, durum) karşılaştırın:
 
 ```php
 use Gurmehub\Odemehub\Exception\SignatureException;
-use Gurmehub\Odemehub\Request\{RetrieveLinkPayments, RetrieveOrders, RetrievePayments, RetrieveSubscriptions};
+use Gurmehub\Odemehub\Request\{RetrieveLinkPayments, RetrieveOrders, RetrievePayments, RetrievePOSSales, RetrieveSubscriptions};
 
 try {
     $webhook = $client->webhook(
@@ -523,6 +585,9 @@ if ($webhook->orderToken !== null) {
     $subscription = $client->retrieveSubscriptions(RetrieveSubscriptions::byToken($webhook->subscriptionToken))->subscriptions[0];
 } elseif ($webhook->transactionToken !== null) {   // transaction.*
     $transaction = $client->retrievePayments(RetrievePayments::byToken($webhook->transactionToken))->payments[0];
+} elseif ($webhook->posSaleToken !== null) {       // pos_sale.*
+    $posSale = $client->retrievePOSSales(RetrievePOSSales::byToken($webhook->posSaleToken))->posSales[0];
+    $posSale->status;                       // Enum\POSSaleStatus::Completed ...
 }
 
 http_response_code(204);
@@ -542,7 +607,7 @@ Hepsi `Gurmehub\Odemehub\Exception\OdemehubException` türündendir.
 | --- | --- | --- |
 | `AuthenticationException` | 401 | API anahtarı yanlış, imza tutmuyor ya da zaman damgası aralık dışında |
 | `ForbiddenException` | 403 | Çalışma alanı işlem yapamıyor (ödenmemiş bakiye), ucun modülü kapalı ya da uç yalnızca iş ortağı çalışma alanlarına açık; açtırmak için bizimle iletişime geçin |
-| `NotFoundException` | 404 | Token'la (ya da iş ortağı uçlarında slug'la) adlandırılan güncelleme, silme, iade ya da iptal çağrısında (`update-*`, `delete-*`, `refund-payment`, `cancel-payment`) kayıt yok. Sorgular (token'la, referansla ya da tarihle) bulunamayan kaydı 404 değil boş liste olarak döner |
+| `NotFoundException` | 404 | Token'la (ya da iş ortağı uçlarında slug'la) adlandırılan güncelleme, silme, iade ya da iptal çağrısında (`update-*`, `delete-*`, `refund-payment`, `cancel-payment`, `cancel-pos-sale`) kayıt yok. Sorgular (token'la, referansla ya da tarihle) bulunamayan kaydı 404 değil boş liste olarak döner |
 | `ValidationException` | 422 | Alan hataları; `$e->errors` noktalı alan adıyla (`transaction.amount`, `order.items.0.name`) |
 | `RateLimitException` | 429 | İstek sınırı; `$e->retryAfter` saniye |
 | `SignatureException` | — | Yanıtın ya da webhook'un imzası doğrulanamadı; içeriğe güvenmeyin |
@@ -570,11 +635,20 @@ Sınırlar çalışma alanı başına ve dakikalıktır:
 | Sınır | Kapsam |
 | --- | --- |
 | 300 istek / dk | bütün uç noktalar |
-| 60 istek / dk | `secure-payment`, `regular-payment`, `refund-payment`, `cancel-payment`, `create-saved-card`, `delete-saved-card` (300'e ek olarak) |
+| 60 istek / dk | `secure-payment`, `regular-payment`, `refund-payment`, `cancel-payment`, `create-saved-card`, `delete-saved-card`, `create-pos-sale`, `cancel-pos-sale` (300'e ek olarak) |
 
 Aşıldığında 429 ve `RateLimitException` döner; `retryAfter` kadar bekleyip aynı isteği yeniden gönderin.
 
 ## Değişiklikler
+
+### 1.0.9
+
+Eklenenler:
+
+- **Fiziksel POS satış uçları** (**Fiziksel POS** modülü): `createPOSSale()` (`create-pos-sale`), `retrievePOSSales()` (`retrieve-pos-sales`; `byToken()`, `byReference()`, `between()`, `latest()`, sayfalı) ve `cancelPOSSale()` (`cancel-pos-sale/{token}`). İstekler `CreatePOSSale` (`POSSaleItem`, parçalı ödemede `POSSalePayment`), `RetrievePOSSales` ve `CancelPOSSale`; yanıtlar `POSSaleDetails` ve `POSSaleList` (`Pagination`), satış `POSSale` (`POSSaleItem`, `POSSalePayment`, `POSSaleDevice`, Shopify POS satışında `ShopifyOrder`). Yeni enum'lar `POSSaleStatus` ve `POSPaymentType`.
+- **POS satış webhook olayları:** `WebhookEvent::POSSaleCompleted` (`pos_sale.completed`), `POSSaleFailed` (`pos_sale.failed`) ve `POSSaleCancelled` (`pos_sale.cancelled`); `Webhook` bunlarda satışın token'ını `posSaleToken`'da verir.
+
+Kırıcı değişiklik yok.
 
 ### 1.0.8
 

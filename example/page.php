@@ -69,6 +69,7 @@ function dummy(): array
         'item_unit_amount' => '120.00',
         'item_quantity' => '1',
         'item_tax_rate' => '20',
+        'payment_type' => 'card',
     ];
 }
 
