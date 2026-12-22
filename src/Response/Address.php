@@ -26,6 +26,7 @@ final readonly class Address
         public ?string $companyTitle,
         public ?string $taxNumber,
         public ?string $taxOffice,
+        public ?string $postalCode = null,
     ) {}
 
     /**
@@ -45,6 +46,7 @@ final readonly class Address
             companyTitle: self::said($address['company_title'] ?? null),
             taxNumber: self::said($address['tax_number'] ?? null),
             taxOffice: self::said($address['tax_office'] ?? null),
+            postalCode: self::said($address['postal_code'] ?? null),
         );
     }
 }

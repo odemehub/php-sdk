@@ -50,7 +50,7 @@ Müşteri hiçbir yere gitmez. Başarılı yanıt, paranın alındığı anlamı
 use Gurmehub\Odemehub\Request\{Address, Card, PaymentCustomer, RegularPayment};
 
 $customer = new PaymentCustomer(
-    billingAddress: new Address(       // sekiz alanın hepsi zorunlu (Varsayılan Ödeyen açıksa eksik olabilir); şirket alanları üçü birlikte ya da hiç
+    billingAddress: new Address(       // kişi alanları zorunlu (Varsayılan Ödeyen açıksa eksik olabilir); şirket alanları üçü birlikte ya da hiç
         firstname: 'Ahmet', lastname: 'Yılmaz',
         email: 'ahmet@ornek.com', phone: '05551112233',
         address: 'Kızılırmak Mah. Dumlupınar Blv. No:3',
@@ -88,7 +88,9 @@ Kayıtlı kartla ödemede `card` yerine `savedCardToken` verilir; ödeme kartın
 
 Ödeme ve kart saklama müşteriyi `PaymentCustomer` ile alır: yalnızca `reference` ve `billingAddress`. Gönderim adresi sipariş ve aboneliğe aittir; onlar `Customer` alır.
 
-**Varsayılan Ödeyen.** Panelde **Ödeme Ayarları → Varsayılan Ödeyen** açıksa `billingAddress` eksik alanlarla verilebilir ya da hiç verilmeyebilir; gönderilmeyen alanlar ödeme sağlayıcısına varsayılan ödeyenin bilgisiyle gider, müşteri kaydına yazılmaz. Ödemede `new PaymentCustomer()` (adres de referans da yok) müşteriyi istekten tamamen çıkarır; kart saklamada `reference` yine zorunludur. Ayar kapalıyken sekiz kişi alanı zorunludur. SDK bunu denetlemez; eksik alanı geçit 422 ile bildirir.
+**Varsayılan Ödeyen.** Panelde **Ödeme Ayarları → Varsayılan Ödeyen** açıksa `billingAddress` eksik alanlarla verilebilir ya da hiç verilmeyebilir; gönderilmeyen alanlar ödeme sağlayıcısına varsayılan ödeyenin bilgisiyle gider, müşteri kaydına yazılmaz. Ödemede `new PaymentCustomer()` (adres de referans da yok) müşteriyi istekten tamamen çıkarır; kart saklamada `reference` yine zorunludur. Ayar kapalıyken kişi alanları zorunludur. SDK bunu denetlemez; eksik alanı geçit 422 ile bildirir.
+
+**Yurt dışı adres.** `country` `TR` değilse `province` şehirdir, `district` eyalet / bölgedir ve verilmeyebilir. `postalCode` her ülkede isteğe bağlıdır. Türkiye'de `district` zorunludur.
 
 **Müşteriler.** `customer.reference` gönderdiğiniz ödeme başarılı olunca geçit müşteriyi o referansla çalışma alanınızın müşteri listesine yazar ya da günceller; başarısız ödeme müşteriye dokunmaz. Referans göndermezseniz ödeme yine alınır ama müşteri kaydedilmez ve kart saklanamaz. Saklanan kart müşteriye bağlanır; müşterinin son ödeme yaptığı kart varsayılan kartı olur.
 
@@ -167,7 +169,7 @@ $order->order->amount;             // geçidin hesapladığı toplam
 
 **Kupon.** API'de kupon alanı yoktur; ödeyen kodu ödeme sayfasında girer. Kupon kullanılan siparişte `$order->discount` (`code`, `amount`) dolu gelir, kullanılmadıysa `null`'dır. Siparişin `subtotal`, `taxAmount` ve `amount` değerleri indirim düşülmüş tutarlardır; kupon gönderim ücretinden düşülmez.
 
-**Müşteri kilidi.** `locksCustomer: true` gönderilirse ödeme sayfası müşteri bilgisi sormaz; gönderdiğiniz müşteriyi değiştirilemez şekilde gösterir ve ödemeyi onunla alır. Bu durumda fatura adresi eksiksiz olmalıdır; `requiresShipping: true` ise gönderim adresi de (gönderilmezse fatura adresi kullanılır). Gönderim adresi (`shippingAddress`) yalnızca sekiz kişi alanını alır; şirket unvanı, vergi numarası ya da vergi dairesi verilirse geçit 422 döner. Eksik alan varsa geçit 422 ile reddeder. Yanıttaki `requiresShipping`, `locksCustomer` ve `emailsCustomer` kaydın bu ayarlarını verir.
+**Müşteri kilidi.** `locksCustomer: true` gönderilirse ödeme sayfası müşteri bilgisi sormaz; gönderdiğiniz müşteriyi değiştirilemez şekilde gösterir ve ödemeyi onunla alır. Bu durumda fatura adresi eksiksiz olmalıdır; `requiresShipping: true` ise gönderim adresi de (gönderilmezse fatura adresi kullanılır). Gönderim adresi (`shippingAddress`) yalnızca kişi alanlarını (posta kodu dahil) alır; şirket unvanı, vergi numarası ya da vergi dairesi verilirse geçit 422 döner. Eksik alan varsa geçit 422 ile reddeder. Yanıttaki `requiresShipping`, `locksCustomer` ve `emailsCustomer` kaydın bu ayarlarını verir.
 
 **Taksit sınırı.** `maxInstallments` ödeme sayfasında sunulacak en yüksek taksit sayısını bireysel (`individual`) ve ticari (`commercial`) kart için ayrı ayrı sınırlar: her biri 1–12, `1` yalnızca tek çekim, `null` o kart tipinde sınır yok. Sipariş, abonelik ve ödeme linkinde (`Create*` / `Update*`) aynı şekilde gönderilir. Güncellemede gönderilen sınır öncekinin yerini alır, gönderilmezse değişmez; `new MaxInstallments()` (ikisi de `null`) sınırı kaldırır. Yanıttaki `maxInstallments` (`Order`, `Subscription`, `PaymentLink`) sınır yoksa `null`'dır.
 
@@ -640,6 +642,14 @@ Sınırlar çalışma alanı başına ve dakikalıktır:
 Aşıldığında 429 ve `RateLimitException` döner; `retryAfter` kadar bekleyip aynı isteği yeniden gönderin.
 
 ## Değişiklikler
+
+### 1.0.10
+
+Eklenenler:
+
+- **Posta kodu:** `Request\Address` ve `Response\Address`'e `postalCode` (`postal_code`) eklendi; her ülkede isteğe bağlı. Türkiye dışında (`country` `TR` değilse) `district` (eyalet / bölge) de isteğe bağlıdır, `province` şehirdir.
+
+Kırıcı değişiklik yok: `postalCode` yapıcının sonunda, varsayılanı `null`.
 
 ### 1.0.9
 
