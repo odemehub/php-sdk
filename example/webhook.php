@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__.'/config.php';
 
 use Gurmehub\Odemehub\Exception\SignatureException;
+use Gurmehub\Odemehub\Request\RetrieveBankTransactions;
 use Gurmehub\Odemehub\Request\RetrieveLinkPayments;
 use Gurmehub\Odemehub\Request\RetrieveOrders;
 use Gurmehub\Odemehub\Request\RetrievePayments;
@@ -63,6 +64,11 @@ $line = match (true) {
         $posSale = client()->retrievePOSSales(RetrievePOSSales::byToken($webhook->posSaleToken))->posSales[0];
 
         return 'POS satışı '.($posSale->reference ?? $posSale->shopifyOrder->name ?? '-').' -> '.($posSale->status->value ?? '-');
+    })(),
+    $webhook->bankTransactionToken !== null => (function () use ($webhook): string {
+        $movement = client()->retrieveBankTransactions(RetrieveBankTransactions::byToken($webhook->bankTransactionToken))->bankTransactions[0];
+
+        return 'banka hareketi '.$movement->amount.' '.($movement->currency->value ?? '-');
     })(),
     default => 'bilinmeyen olay',
 };

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Gurmehub\Odemehub\Response;
 
+use Gurmehub\Odemehub\Enum\CardScheme;
 use Gurmehub\Odemehub\Enum\POSPaymentType;
 
 /**
@@ -25,6 +26,10 @@ final readonly class POSSalePayment
         public ?string $paidAt,
         /** When the part was given back, ISO 8601 UTC; null unless it was. */
         public ?string $cancelledAt,
+        /** The card's scheme for a card part, once it is paid; null when the device does not say. */
+        public ?CardScheme $scheme = null,
+        /** The card's last four digits, the same way. */
+        public ?string $lastFourDigit = null,
     ) {}
 
     /**
@@ -38,6 +43,8 @@ final readonly class POSSalePayment
             authorizationCode: self::said($payment['authorization_code'] ?? null),
             paidAt: self::said($payment['paid_at'] ?? null),
             cancelledAt: self::said($payment['cancelled_at'] ?? null),
+            scheme: self::oneOf(CardScheme::class, $payment['scheme'] ?? null),
+            lastFourDigit: self::said($payment['last_four_digit'] ?? null),
         );
     }
 }

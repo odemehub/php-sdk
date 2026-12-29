@@ -18,7 +18,7 @@ use Gurmehub\Odemehub\Enum\POSPaymentType;
  * or after it went through, the sale comes back as it is; one that
  * stopped partway on its device is carried on there, and has to be sent
  * the same as before. One that failed leaving nothing behind, or was
- * cancelled, starts over with what is sent now.
+ * given up on, starts over with what is sent now.
  */
 final readonly class CreatePOSSale extends Message
 {

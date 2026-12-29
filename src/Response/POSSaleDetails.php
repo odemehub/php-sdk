@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Gurmehub\Odemehub\Response;
 
 /**
- * The answer to sending a POS sale or cancelling one: the sale as it now
+ * The answer to sending a POS sale or giving up on one: the sale as it now
  * stands. A sale just sent is usually still `pending`; what became of it
  * is asked for with `retrievePOSSales`, or comes as a webhook. A step the
  * device refused is not an exception: the result says why, and the sale

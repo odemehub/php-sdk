@@ -382,11 +382,13 @@ foreach ($page->bankTransactions as $movement) {
     $movement->counterpartyIban;
 }
 $page->pagination->hasMorePages();
+
+$client->retrieveBankTransactions(RetrieveBankTransactions::byToken($movementToken));   // tek hareket
 ```
 
 Geçit hesabı eklemeden ve yeni kimlik bilgilerini kaydetmeden önce bankaya sorar. Bankanın reddi istisna değildir: `result->successful` false, `bankAccount` null döner ve hiçbir şey değişmez. Hesabın bankası ve IBAN'ı değişmez; aynı IBAN çalışma alanına bir kez eklenir. Kimlik bilgileri hiçbir yanıtta dönmez. Hesap silinince ondan okunan bütün hareketler de silinir.
 
-Hareketler bankadan değil geçidin sakladığı kayıttan okunur; veri en çok bir saat geridedir. `bankAccount->syncedAt` son okumayı, `lastError` son okumanın neden başarısız olduğunu verir. Hesap eklenince son 7 günün hareketleri çekilir. Gün aralığı çalışma alanının saat dilimindedir, bankanın tarihine (`booked_at`) göre süzülür ve iki uç dahil en çok 7 gündür. Birden çok hesap verilirse hareketler bankanın tarihine göre iç içe, eskiden yeniye sıralanır. Banka hareketleri için webhook yoktur.
+Hareketler bankadan değil geçidin sakladığı kayıttan okunur; veri en çok bir saat geridedir. `bankAccount->syncedAt` son okumayı, `lastError` son okumanın neden başarısız olduğunu verir. Hesap eklenince son 7 günün hareketleri çekilir. Gün aralığı çalışma alanının saat dilimindedir, bankanın tarihine (`booked_at`) göre süzülür ve iki uç dahil en çok 7 gündür. Birden çok hesap verilirse hareketler bankanın tarihine göre iç içe, eskiden yeniye sıralanır. Yeni hareketi `bank_transaction.received` ve `bank_transaction.sent` [webhook'ları](#webhook) haber verir; bildirimdeki token `RetrieveBankTransactions::byToken()` ile sorulur (hesap ve gün verilmez).
 
 ## POS satışları
 
@@ -394,7 +396,7 @@ Satışı çalışma alanınızın fiziksel POS cihazına gönderirsiniz; cihaz 
 
 ```php
 use Gurmehub\Odemehub\Enum\POSPaymentType;
-use Gurmehub\Odemehub\Request\{CancelPOSSale, CreatePOSSale, POSSaleItem, POSSalePayment, RetrievePOSSales};
+use Gurmehub\Odemehub\Request\{AbandonPOSSale, CreatePOSSale, POSSaleItem, POSSalePayment, RetrievePOSSales};
 
 $sale = $client->createPOSSale(new CreatePOSSale(
     reference: 'SAT-1001',                  // en çok 64; harf, rakam, . _ -
@@ -423,27 +425,28 @@ foreach ($list->posSales as $posSale) {
     $posSale->status;                       // Enum\POSSaleStatus
     $posSale->amount;                       // kalemlerin toplamı, indirimler düşülmüş
     $posSale->receiptNo;                    // cihazın bastığı fiş
+    $posSale->scheme;                       // Enum\CardScheme; ödenen kartın son dört hanesi lastFourDigit
     $posSale->errorCode;                    // ERR_NO_PAPER ...; açıklaması errorMessage
     $posSale->shopifyOrder?->name;          // Shopify POS satışında #1001; reference null
 }
 
-$client->cancelPOSSale(new CancelPOSSale($token));   // cancel-pos-sale/{token}
+$client->abandonPOSSale(new AbandonPOSSale($token));   // abandon-pos-sale/{token}
 ```
 
 Tutar gönderilmez; geçit kalemleri toplar (`quantity × unitAmount − discountAmount`). Para birimi yalnızca TRY'dir. Yanıt hemen döner, satış çoğunlukla `pending`'dir; cihaz kartı bir dakikaya kadar bekler. Sonucu `retrievePOSSales()` ya da `pos_sale.*` webhook'u söyler.
 
-Durumlar (`Enum\POSSaleStatus`): `Pending` sırada, `Processing` cihazda, `Printed` fiş basıldı ama Shopify siparişi henüz ödendi işaretlenmedi (yalnızca Shopify POS), `Completed` tamam, `Unprinted` para alındı ama fiş basılmadı (aynı referansı yeniden gönderin, fiş basılır), `Failed` para alınmadı ya da yarıda kaldı (yeniden gönderin ya da iptal edin), `Cancelled` iptal.
+Durumlar (`Enum\POSSaleStatus`): `Pending` sırada, `Processing` cihazda, `Printed` fiş basıldı ama Shopify siparişi henüz ödendi işaretlenmedi (yalnızca Shopify POS), `Completed` tamam, `Unprinted` para alındı ama fiş basılmadı (aynı referansı yeniden gönderin, fiş basılır), `Failed` para alınmadı ya da yarıda kaldı (yeniden gönderin ya da vazgeçin), `Abandoned` satıştan vazgeçildi, `Refunded` tamamlandıktan sonra iade edildi.
 
 **Aynı referans bir kez çekilir.** Zaman aşımında yeni referans değil aynısını gönderin; müşteriden iki kez çekilmez:
 
 - satış sürüyorsa ya da tamamlandıysa aynı satış olduğu gibi döner;
 - cihazda yarıda kaldıysa (kâğıt bitti, parçalı satışın sıradaki kartı, fiş basılmadı) aynı cihazda kaldığı yerden sürer; gövde öncekiyle aynı olmalıdır, değilse 422;
 - iz bırakmadan düştüyse ya da iptal edildiyse aynı kayıtta yeni gövde ve cihazla baştan başlar;
-- cihazda yarım belge bıraktıysa 422 döner; önce `cancelPOSSale()` çağırın.
+- cihazda yarım belge bıraktıysa 422 döner; önce `abandonPOSSale()` çağırın.
 
 Çalışma alanında cihaz yoksa, cihaz başka bir satışı bekliyorsa (`pos_sale.pos_device_token`) ya da parçaların toplamı tutmuyorsa da 422 döner.
 
-`cancelPOSSale()` yalnızca API'den gönderilmiş ve `Failed` durumundaki satışı iptal eder; Shopify POS satışı Shopify POS'tan iptal edilir, başka durumda 422 döner. Cihaz adımı reddederse istisna yoktur: `result->successful` false, `result->message` dolu döner ve satış değişmez. Parçalı satış kartlarını her çağrıda birer birer geri verir: dönen satış `Failed` kaldıkça yeniden çağırın, `Cancelled` olunca biter.
+`abandonPOSSale()` yalnızca API'den gönderilmiş ve `Failed` durumundaki satıştan vazgeçer; Shopify POS satışından Shopify POS'ta vazgeçilir, başka durumda 422 döner. Cihaz adımı reddederse istisna yoktur: `result->successful` false, `result->message` dolu döner ve satış değişmez. Parçalı satış kartlarını her çağrıda birer birer geri verir: dönen satış `Failed` kaldıkça yeniden çağırın, `Abandoned` olunca biter.
 
 `retrievePOSSales()` Shopify POS'tan çekilen satışları da döner; onlarda `reference` null, `shopifyOrder` (`id`, `name`) doludur.
 
@@ -532,11 +535,11 @@ do {
 } while ($list->pagination?->hasMorePages());
 ```
 
-Banka hesapları ve hareketleri bu kalıbın dışındadır: `retrieveBankAccounts()` yalnızca token listesi alır (boş: bütün hesaplar) ve sayfalı değildir; `retrieveBankTransactions()` hesap token'larıyla ve gün aralığıyla sorulur, sayfalaması yukarıdakiyle aynıdır.
+Banka hesapları ve hareketleri bu kalıbın dışındadır: `retrieveBankAccounts()` yalnızca token listesi alır (boş: bütün hesaplar) ve sayfalı değildir; `retrieveBankTransactions()` hareketin kendi token'ıyla ya da hesap token'larıyla ve gün aralığıyla sorulur, sayfalaması yukarıdakiyle aynıdır.
 
 ## Webhook
 
-Sipariş ödendiğinde, link ödemesi alındığında, abonelik durum değiştirdiğinde, API ödemesi bittiğinde, bir ödeme iade ya da iptal edildiğinde ve POS satışı tamamlandığında, başarısız olduğunda ya da iptal edildiğinde geçit imzalı JSON POST eder. Adresler kodda verilmez; panelde **Ödeme Ayarları → Webhook** sayfasında tanımlanır. Bir adres birden çok olayı dinleyebilir; **Tüm olaylar** seçilirse her olay o adrese gelir. Aynı olay birden çok adreste seçilirse bildirim her adrese ayrı gider.
+Sipariş ödendiğinde, link ödemesi alındığında, abonelik durum değiştirdiğinde, API ödemesi bittiğinde, bir ödeme iade ya da iptal edildiğinde, POS satışı tamamlandığında, başarısız olduğunda ya da satıştan vazgeçildiğinde ve banka hesabına para girdiğinde ya da hesaptan çıktığında geçit imzalı JSON POST eder. Adresler kodda verilmez; panelde **Ödeme Ayarları → Webhook** sayfasında tanımlanır. Bir adres birden çok olayı dinleyebilir; **Tüm olaylar** seçilirse her olay o adrese gelir. Aynı olay birden çok adreste seçilirse bildirim her adrese ayrı gider.
 
 Olaylar (`Enum\WebhookEvent`):
 
@@ -546,17 +549,20 @@ Olaylar (`Enum\WebhookEvent`):
 | Ödeme linki | `payment_link.paid`, `payment_link.payment_refunded`, `payment_link.payment_cancelled` |
 | Abonelik | `subscription.active`, `subscription.past_due`, `subscription.cancelled`, `subscription.ended`, `subscription.completed`, `subscription.payment_refunded`, `subscription.payment_cancelled` |
 | API ödemesi | `transaction.successful`, `transaction.failed`, `transaction.expired`, `transaction.payment_refunded`, `transaction.payment_cancelled` |
-| POS satışı | `pos_sale.completed`, `pos_sale.failed`, `pos_sale.cancelled` |
+| POS satışı | `pos_sale.completed`, `pos_sale.failed`, `pos_sale.abandoned` |
+| Banka hareketi | `bank_transaction.received` (gelen para), `bank_transaction.sent` (giden para) |
 
 Sipariş, link ya da abonelikte alınan ödeme için `transaction.*` gelmez; o kaynağın kendi olayı gelir.
 
 `pos_sale.*` olayları API'den gönderilen ve Shopify POS'tan çekilen satışlar için gelir ve **Fiziksel POS** modülünü ister. Gövde yalnızca `pos_sale.token` taşır, `transaction` yoktur. Yeniden gönderilip yine başarısız olan satış için `pos_sale.failed` yeniden gelir; `pending`, `processing`, `printed` ve `unprinted` için bildirim gelmez.
 
+`bank_transaction.*` olayları **Banka Hareketleri** modülünü ister. Geçit hareketi bankadan okuduğunda gelir; her hesap saatte bir okunur. Hesap eklenirken okunan son 7 günün hareketleri için gelmez. Gövde yalnızca hareketin token'ını (`bankTransactionToken`) taşır; tutarı ve karşı tarafı `retrieveBankTransactions()` verir.
+
 **Webhook nihai sonuç değildir.** Gövde yalnızca kaynağın token'ını (para hareketi varsa yanında ödemenin token'ını; `payment_link.*` olaylarında ayrıca link ödemesinin token'ını) taşır; `discount` gibi ayrıntılar gövdede yoktur. Kararı, token ile geçide sorduğunuz yanıta göre verin ve yanıtı kendi kaydınızla (referans, tutar, durum) karşılaştırın:
 
 ```php
 use Gurmehub\Odemehub\Exception\SignatureException;
-use Gurmehub\Odemehub\Request\{RetrieveLinkPayments, RetrieveOrders, RetrievePayments, RetrievePOSSales, RetrieveSubscriptions};
+use Gurmehub\Odemehub\Request\{RetrieveBankTransactions, RetrieveLinkPayments, RetrieveOrders, RetrievePayments, RetrievePOSSales, RetrieveSubscriptions};
 
 try {
     $webhook = $client->webhook(
@@ -590,6 +596,9 @@ if ($webhook->orderToken !== null) {
 } elseif ($webhook->posSaleToken !== null) {       // pos_sale.*
     $posSale = $client->retrievePOSSales(RetrievePOSSales::byToken($webhook->posSaleToken))->posSales[0];
     $posSale->status;                       // Enum\POSSaleStatus::Completed ...
+} elseif ($webhook->bankTransactionToken !== null) {   // bank_transaction.*
+    $movement = $client->retrieveBankTransactions(RetrieveBankTransactions::byToken($webhook->bankTransactionToken))->bankTransactions[0];
+    $movement->amount;                      // '22164.96' giren, '-40.00' çıkan
 }
 
 http_response_code(204);
@@ -609,7 +618,7 @@ Hepsi `Gurmehub\Odemehub\Exception\OdemehubException` türündendir.
 | --- | --- | --- |
 | `AuthenticationException` | 401 | API anahtarı yanlış, imza tutmuyor ya da zaman damgası aralık dışında |
 | `ForbiddenException` | 403 | Çalışma alanı işlem yapamıyor (ödenmemiş bakiye), ucun modülü kapalı ya da uç yalnızca iş ortağı çalışma alanlarına açık; açtırmak için bizimle iletişime geçin |
-| `NotFoundException` | 404 | Token'la (ya da iş ortağı uçlarında slug'la) adlandırılan güncelleme, silme, iade ya da iptal çağrısında (`update-*`, `delete-*`, `refund-payment`, `cancel-payment`, `cancel-pos-sale`) kayıt yok. Sorgular (token'la, referansla ya da tarihle) bulunamayan kaydı 404 değil boş liste olarak döner |
+| `NotFoundException` | 404 | Token'la (ya da iş ortağı uçlarında slug'la) adlandırılan güncelleme, silme, iade ya da iptal çağrısında (`update-*`, `delete-*`, `refund-payment`, `cancel-payment`, `abandon-pos-sale`) kayıt yok. Sorgular (token'la, referansla ya da tarihle) bulunamayan kaydı 404 değil boş liste olarak döner |
 | `ValidationException` | 422 | Alan hataları; `$e->errors` noktalı alan adıyla (`transaction.amount`, `order.items.0.name`) |
 | `RateLimitException` | 429 | İstek sınırı; `$e->retryAfter` saniye |
 | `SignatureException` | — | Yanıtın ya da webhook'un imzası doğrulanamadı; içeriğe güvenmeyin |
@@ -637,11 +646,24 @@ Sınırlar çalışma alanı başına ve dakikalıktır:
 | Sınır | Kapsam |
 | --- | --- |
 | 300 istek / dk | bütün uç noktalar |
-| 60 istek / dk | `secure-payment`, `regular-payment`, `refund-payment`, `cancel-payment`, `create-saved-card`, `delete-saved-card`, `create-pos-sale`, `cancel-pos-sale` (300'e ek olarak) |
+| 60 istek / dk | `secure-payment`, `regular-payment`, `refund-payment`, `cancel-payment`, `create-saved-card`, `delete-saved-card`, `create-pos-sale`, `abandon-pos-sale` (300'e ek olarak) |
 
 Aşıldığında 429 ve `RateLimitException` döner; `retryAfter` kadar bekleyip aynı isteği yeniden gönderin.
 
 ## Değişiklikler
+
+### 1.0.11
+
+Kırıcı değişiklik (geçitteki adla birlikte):
+
+- **POS satışından vazgeçme:** `cancelPOSSale()` artık `abandonPOSSale()`, `CancelPOSSale` artık `AbandonPOSSale`; uç `abandon-pos-sale/{token}`. Eski uç geçitten kalktığı için önceki sürümlerdeki çağrı çalışmaz. Durum `POSSaleStatus::Cancelled` artık `POSSaleStatus::Abandoned`, olay `pos_sale.cancelled` artık `pos_sale.abandoned` (`WebhookEvent::POSSaleAbandoned`).
+
+Eklenenler:
+
+- **Banka hareketi webhook olayları:** `bank_transaction.received` ve `bank_transaction.sent` (`WebhookEvent::BankTransactionReceived`, `BankTransactionSent`); `Webhook` hareketin token'ını `bankTransactionToken` ile verir.
+- **Tek hareket sorgusu:** `RetrieveBankTransactions::byToken()`; `bankAccountTokens` bu yüzden artık isteğe bağlı. Token'la sorulan yanıtta `createdFrom` ve `createdTo` null.
+- **POS satışında kart:** `POSSale` ve `POSSalePayment`'a `scheme` (`CardScheme`) ve `lastFourDigit`; cihaz bildirmezse boş.
+- **`POSSaleStatus::Refunded` durumu:** tamamlanmış ve sonradan iade edilmiş POS satışı.
 
 ### 1.0.10
 

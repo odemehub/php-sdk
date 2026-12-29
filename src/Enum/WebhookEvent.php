@@ -7,7 +7,7 @@ namespace Gurmehub\Odemehub\Enum;
 /**
  * What a webhook says happened. The first part of the name is what it is
  * about — `order`, `payment_link`, `subscription`, `transaction`,
- * `pos_sale` — and the webhook carries that thing's token. It is a
+ * `pos_sale`, `bank_transaction` — and the webhook carries that thing's token. It is a
  * notification, not the answer: ask the gateway what became of the thing
  * before acting on it.
  */
@@ -33,5 +33,7 @@ enum WebhookEvent: string
     case TransactionPaymentCancelled = 'transaction.payment_cancelled';
     case POSSaleCompleted = 'pos_sale.completed';
     case POSSaleFailed = 'pos_sale.failed';
-    case POSSaleCancelled = 'pos_sale.cancelled';
+    case POSSaleAbandoned = 'pos_sale.abandoned';
+    case BankTransactionReceived = 'bank_transaction.received';
+    case BankTransactionSent = 'bank_transaction.sent';
 }

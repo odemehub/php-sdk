@@ -266,9 +266,10 @@ final class Client
     }
 
     /**
-     * The movements on one or more bank accounts over at most seven days,
-     * a page at a time, oldest first. They are read from what the gateway
-     * keeps, which it reads from the bank within the hour.
+     * One bank movement by its token, as a `bank_transaction.*` webhook
+     * names it, or the movements on one or more bank accounts over at most
+     * seven days, a page at a time, oldest first. They are read from what
+     * the gateway keeps, which it reads from the bank within the hour.
      */
     public function retrieveBankTransactions(Request\RetrieveBankTransactions $bankTransactions): Response\BankTransactionList
     {
@@ -300,10 +301,10 @@ final class Client
     /**
      * Give up on a sale sent through the gateway that failed. A split sale
      * gives its cards back one call at a time: call again while the sale
-     * that comes back is still `failed`, until it is `cancelled`. A step
+     * that comes back is still `failed`, until it is `abandoned`. A step
      * the device refuses changes nothing, and the result says why.
      */
-    public function cancelPOSSale(Request\CancelPOSSale $posSale): Response\POSSaleDetails
+    public function abandonPOSSale(Request\AbandonPOSSale $posSale): Response\POSSaleDetails
     {
         return Response\POSSaleDetails::fromArray($this->send($posSale));
     }

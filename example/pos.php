@@ -6,7 +6,7 @@ require_once __DIR__.'/page.php';
 
 use Gurmehub\Odemehub\Enum\POSPaymentType;
 use Gurmehub\Odemehub\Enum\POSSaleStatus;
-use Gurmehub\Odemehub\Request\CancelPOSSale;
+use Gurmehub\Odemehub\Request\AbandonPOSSale;
 use Gurmehub\Odemehub\Request\CreatePOSSale;
 use Gurmehub\Odemehub\Request\POSSaleItem;
 use Gurmehub\Odemehub\Request\POSSalePayment;
@@ -23,7 +23,7 @@ use Gurmehub\Odemehub\Response\POSSale;
 | `pending` durumundayken döner, cihaz kartı bundan sonra bekler. Sonuç
 | retrievePOSSales ile ya da pos_sale.* webhook'uyla öğrenilir. Aynı
 | referans bir kez çekilir: zaman aşımında yeni referans değil aynısı
-| gönderilir. Tamamlanamayan (`failed`) satış iptal edilir; parçalı satış
+| gönderilir. Tamamlanamayan (`failed`) satıştan vazgeçilir; parçalı satış
 | kartlarını her çağrıda birer birer geri verir.
 |
 */
@@ -55,7 +55,7 @@ $outcome = match ($action) {
             new POSSalePayment(POSPaymentType::Card, posted('card_amount')),
         ] : null,
     )), $message, $errors),
-    'cancel' => attempt(fn () => client()->cancelPOSSale(new CancelPOSSale(posted('pos_sale_token'))), $message, $errors),
+    'abandon' => attempt(fn () => client()->abandonPOSSale(new AbandonPOSSale(posted('pos_sale_token'))), $message, $errors),
     default => null,
 };
 
@@ -124,7 +124,7 @@ if ($sales !== null) {
 pageEnd();
 
 /**
- * Bir satışın tablosu; tamamlanamayan API satışının altında iptal düğmesi.
+ * Bir satışın tablosu; tamamlanamayan API satışının altında vazgeçme düğmesi.
  */
 function posSaleTable(POSSale $posSale): void
 {
@@ -152,7 +152,7 @@ function posSaleTable(POSSale $posSale): void
     echo '<div class="actions">';
 
     if ($posSale->reference !== null && $posSale->status === POSSaleStatus::Failed) {
-        echo '<button class="button" type="submit" name="action" value="cancel">İptal et</button>';
+        echo '<button class="button" type="submit" name="action" value="abandon">Vazgeç</button>';
     }
 
     echo '</div></form>';

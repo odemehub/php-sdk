@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Gurmehub\Odemehub\Response;
 
+use Gurmehub\Odemehub\Enum\CardScheme;
 use Gurmehub\Odemehub\Enum\Currency;
 use Gurmehub\Odemehub\Enum\POSPaymentType;
 use Gurmehub\Odemehub\Enum\POSSaleStatus;
@@ -12,7 +13,7 @@ use Gurmehub\Odemehub\Enum\POSSaleStatus;
  * A POS sale as the gateway keeps it: what was rung up, how it is paid,
  * the device it went to, where it stands and the receipt the device
  * printed. The same shape comes back whether the sale has just been sent,
- * cancelled or asked after; a `pos_sale.*` webhook only names it by token.
+ * given up on or asked after; a `pos_sale.*` webhook only names it by token.
  * A sale sent through the gateway carries the merchant's reference; a
  * Shopify POS sale carries none, but its Shopify order instead.
  */
@@ -25,7 +26,7 @@ final readonly class POSSale
      * @param  list<POSSaleItem>  $items  What was rung up.
      */
     public function __construct(
-        /** The sale's token in the gateway; name it here to ask after or cancel it. */
+        /** The sale's token in the gateway; name it here to ask after or give up on it. */
         public string $token,
         /** The merchant's own reference for the sale; null for a Shopify POS sale. */
         public ?string $reference,
@@ -55,6 +56,10 @@ final readonly class POSSale
         /** When it was done, ISO 8601 UTC; null until it is. */
         public ?string $completedAt,
         public ?string $createdAt,
+        /** The scheme of the card a card sale was paid with; null until it is paid, or when the device does not say. */
+        public ?CardScheme $scheme = null,
+        /** The last four digits of that card, the same way. */
+        public ?string $lastFourDigit = null,
     ) {}
 
     /**
@@ -82,6 +87,8 @@ final readonly class POSSale
             isTest: self::flag($posSale['is_test'] ?? null),
             completedAt: self::said($posSale['completed_at'] ?? null),
             createdAt: self::said($posSale['created_at'] ?? null),
+            scheme: self::oneOf(CardScheme::class, $posSale['scheme'] ?? null),
+            lastFourDigit: self::said($posSale['last_four_digit'] ?? null),
         );
     }
 }

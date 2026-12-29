@@ -8,7 +8,8 @@ namespace Gurmehub\Odemehub\Response;
  * One page of the movements on the accounts asked after, oldest first, the
  * accounts' movements woven together by when the bank booked them; an
  * empty page when nothing matched. The days answered are the ones the
- * gateway used: the ones asked for, or the last seven when none were.
+ * gateway used: the ones asked for, or the last seven when none were; null for a
+ * movement asked after by its token.
  */
 final readonly class BankTransactionList
 {
